@@ -111,14 +111,12 @@ class _ResidentHomePageState extends State<ResidentHomePage> {
       });
 
   Future<void> _scanPdf() => _busyTask(() async {
-        final picked = await FilePicker.platform.pickFiles(
+        final file = await FilePicker.pickFile(
           type: FileType.custom,
           allowedExtensions: ['pdf'],
-          withData: true,
         );
-        if (picked == null || picked.files.isEmpty) return;
-        final file = picked.files.single;
-        final Uint8List bytes = file.bytes ?? await File(file.path!).readAsBytes();
+        if (file == null) return;
+        final Uint8List bytes = await file.readAsBytes();
         final text = await _recognition.recognizePdf(bytes);
         await _applyOcr(text);
       });
@@ -151,7 +149,7 @@ class _ResidentHomePageState extends State<ResidentHomePage> {
       _status = added.isEmpty
           ? 'Semua NIK dari hasil scan sudah ada di database.'
           : '${added.length} data ditambahkan'
-              '${duplicates > 0 ? ', $duplicates sudah ada' : ''}';
+              '${duplicates > 0 ? ', $duplicates sudah ada' : ''}.';
     });
     _notify(_status);
   }
@@ -183,14 +181,12 @@ class _ResidentHomePageState extends State<ResidentHomePage> {
       });
 
   Future<void> _exportPdfFromCsv() => _busyTask(() async {
-        final picked = await FilePicker.platform.pickFiles(
+        final file = await FilePicker.pickFile(
           type: FileType.custom,
           allowedExtensions: ['csv'],
-          withData: true,
         );
-        if (picked == null || picked.files.isEmpty) return;
-        final file = picked.files.single;
-        final bytes = file.bytes ?? await File(file.path!).readAsBytes();
+        if (file == null) return;
+        final bytes = await file.readAsBytes();
         final pdfBytes = await ResidentPdfService.buildFromCsv(bytes);
         if (!await _ensureDownloadPermission()) {
           _notify('Izin penyimpanan diperlukan untuk Android versi lama.');
@@ -222,7 +218,7 @@ class _ResidentHomePageState extends State<ResidentHomePage> {
       _notify('NIK ini sudah ada di database.');
       return;
     }
-    setState(() => _residents.add(const Resident(id: id)));
+    setState(() => _residents.add(Resident(id: id)));
   }
 
   void _updateResident(int index, Resident resident) {

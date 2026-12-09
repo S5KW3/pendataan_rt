@@ -27,9 +27,10 @@ class TextRecognitionService {
           final rendered = await page.render(
             width: page.width * 2,
             height: page.height * 2,
-            format: PdfPageImageFormat.PNG,
-          );
-          final imageFile = File('${directory.path}/kk_page_$pageNumber.png');
+            format: PdfPageImageFormat.png,
+                      );
+                      if (rendered == null) continue;
+                      final imageFile = File('${directory.path}/kk_page_$pageNumber.png');
           await imageFile.writeAsBytes(rendered.bytes, flush: true);
           output.writeln(await recognizeImage(imageFile.path));
           await imageFile.delete();

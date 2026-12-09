@@ -78,13 +78,15 @@ class ResidentParser {
   /// NIK harus berdiri sendiri: tidak boleh ada digit di kiri atau kanan.
   static bool _isStandalone(String text, RegExpMatch match) {
     if (match.start > 0) {
-      final before = text[match.start - 1];
-      if (before >= '0' && before <= '9') return false;
-    }
-    if (match.end < text.length) {
-      final after = text[match.end];
-      if (after >= '0' && after <= '9') return false;
-    }
+          final before = text[match.start - 1];
+          final code = before.codeUnitAt(0);
+          if (code >= 0x30 && code <= 0x39) return false;
+        }
+        if (match.end < text.length) {
+          final after = text[match.end];
+          final code = after.codeUnitAt(0);
+          if (code >= 0x30 && code <= 0x39) return false;
+        }
     return true;
   }
 

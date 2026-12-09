@@ -9,7 +9,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  csv: ^8.0.0
+  csv: ^6.0.0
+  device_info_plus: ^13.3.0
   file_picker: ^13.6.0
   file_saver: ^0.7.0
   google_mlkit_text_recognition: ^1.0.3
