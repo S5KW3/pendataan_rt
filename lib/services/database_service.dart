@@ -68,7 +68,10 @@ class DatabaseService {
       if (existing.isNotEmpty) return null;
     }
 
-    final id = await db.insert('residents', _toMap(resident, createdAt: _nowIso()));
+    final id = await db.insert(
+        'residents',
+        {..._toMap(resident), 'created_at': _nowIso()},
+      );
     return id > 0 ? id : null;
   }
 
@@ -97,7 +100,7 @@ class DatabaseService {
     await db.delete('residents', where: 'id = ?', whereArgs: [id]);
   }
 
-  Map<String, Object?> _toMap(Resident resident, {String? createdAt}) => <String, Object?>{
+  Map<String, Object?> _toMap(Resident resident) => <String, Object?>{
         'nik': resident.nik.trim().isEmpty ? null : resident.nik.trim(),
         'nama': resident.nama,
         'jenis_kelamin': resident.jenisKelamin,
@@ -107,7 +110,6 @@ class DatabaseService {
         'status_perkawinan': resident.statusPerkawinan,
         'pekerjaan': resident.pekerjaan,
         'alamat': resident.alamat,
-        if (createdAt != null) 'created_at': createdAt,
       };
 
   Resident _fromRow(Map<String, Object?> row) => Resident(

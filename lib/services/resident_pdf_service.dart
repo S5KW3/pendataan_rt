@@ -52,6 +52,7 @@ class ResidentPdfService {
           ]),
         ),
         pw.SizedBox(height: 12),
+        // ignore: deprecated_member_use
         pw.Table.fromTextArray(
           headers: headers,
           data: rows,
