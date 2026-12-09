@@ -22,13 +22,15 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: 'stable'
-          
 
       - name: Generate Missing Android Folders
         run: |
           flutter create --platforms=android --project-name pendataan_rt_flutter .
           # flutter create membuat widget_test default yang tidak ada di repo ini
           rm -f test/widget_test.dart
+          # permission_handler 13 butuh compileSdk 37, template Flutter memakai 36
+          sed -i -E 's/(compileSdk[[:space:]]*=[[:space:]]*)(flutter\.compileSdkVersion|[0-9]+)/\1 37/' android/app/build.gradle.kts
+          grep -n "compileSdk" android/app/build.gradle.kts
 
       - name: Get Dependencies
         run: flutter pub get
