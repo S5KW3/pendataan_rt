@@ -35,7 +35,7 @@ jobs:
           sed -i -E 's/isShrinkResources = true/isShrinkResources = false/' android/app/build.gradle.kts
           cp proguard-rules.pro android/app/proguard-rules.pro
           mkdir -p "$HOME/.gradle/init.d"
-          cp ci/gradle/ci-init.gradle "$HOME/.gradle/init/disable-lint-minify.gradle"
+          cp ci/gradle/ci-init.gradle "$HOME/.gradle/init.d/disable-lint-minify.gradle"
           grep -nE "compileSdk|isMinifyEnabled|isShrinkResources|proguardFiles" android/app/build.gradle.kts
 
       - name: Get Dependencies
