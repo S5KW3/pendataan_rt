@@ -30,7 +30,11 @@ jobs:
           rm -f test/widget_test.dart
           # permission_handler 13 butuh compileSdk 37, template Flutter memakai 36
           sed -i -E 's/(compileSdk[[:space:]]*=[[:space:]]*)(flutter\.compileSdkVersion|[0-9]+)/\1 37/' android/app/build.gradle.kts
-          grep -n "compileSdk" android/app/build.gradle.kts
+          # R8 membuang kelas opsi ML Kit; nonaktifkan minify/shrink agar aman
+          sed -i -E 's/isMinifyEnabled = true/isMinifyEnabled = false/' android/app/build.gradle.kts
+          sed -i -E 's/isShrinkResources = true/isShrinkResources = false/' android/app/build.gradle.kts
+          cp proguard-rules.pro android/app/proguard-rules.pro
+          grep -nE "compileSdk|isMinifyEnabled|isShrinkResources|proguardFiles" android/app/build.gradle.kts
 
       - name: Get Dependencies
         run: flutter pub get
