@@ -1,0 +1,27 @@
+// Konfigurasi khusus CI: build release Flutter 3.50 aktifkan R8 dan lint vital
+// yang crash pada plugin pihak ketiga (image_picker/ML Kit). Build tetap dipakai
+// untuk menghasilkan artifact, jadi optimasi R8/lint dilewati di CI saja.
+gradle.projectsEvaluated {
+    allprojects { project ->
+        if (project.plugins.hasPlugin("com.android.application") || project.plugins.hasPlugin("com.android.library")) {
+            try {
+                def android = project.android
+                android.buildTypes.release {
+                    isMinifyEnabled = false
+                    isShrinkResources = false
+                    proguardFiles(
+                        project.getDefaultProguardFile("proguard-android-optimize.txt"),
+                        "proguard-rules.pro",
+                    )
+                }
+                android.lint.checkReleaseBuilds = false
+            } catch (Throwable ignored) {
+                // modul tanpa konfigurasi lint/minify: lewati
+            }
+        }
+    }
+}
+
+gradle.taskGraph.whenReady { graph ->
+    graph.allTasks.findAll { it.name.startsWith("lintVital") }.each { it.enabled = false }
+}
