@@ -34,5 +34,22 @@ void main() {
     test('returns an empty list when there is no valid NIK', () {
       expect(ResidentParser.parse('Nama BUDI tanggal 02-01-1990'), isEmpty);
     });
+
+    test('rejects a NIK that is part of a longer number', () {
+      expect(ResidentParser.parse('31740102019000019 Laki-laki'), isEmpty);
+      expect(ResidentParser.parse('x31740102019000019y'), isEmpty);
+      expect(ResidentParser.parse('31740102019000012345'), isEmpty);
+    });
+
+    test('rejects a NIK with province code outside 11-94', () {
+      expect(ResidentParser.parse('0174010201900001 BUDI SANTOSO'), isEmpty);
+      expect(ResidentParser.parse('1074010201900001 BUDI SANTOSO'), isEmpty);
+      expect(ResidentParser.parse('9974010201900001 BUDI SANTOSO'), isEmpty);
+    });
+
+    test('accepts province codes at the boundaries 11 and 94', () {
+      expect(ResidentParser.parse('1100000000000000 BUDI'), hasLength(1));
+      expect(ResidentParser.parse('9400000000000000 BUDI'), hasLength(1));
+    });
   });
 }

@@ -28,7 +28,9 @@ class ResidentParser {
     final people = <Resident>[];
 
     for (final match in matches) {
+      if (!_isStandalone(text, match)) continue;
       final nik = match.group(0)!;
+      if (!_hasValidProvince(nik)) continue;
       if (!seen.add(nik)) continue;
 
       final lineIndex = _lineIndexAt(text, lines, match.start);
@@ -71,6 +73,26 @@ class ResidentParser {
       start = next + 1;
     }
     return start;
+  }
+
+  /// NIK harus berdiri sendiri: tidak boleh ada digit di kiri atau kanan.
+  static bool _isStandalone(String text, RegExpMatch match) {
+    if (match.start > 0) {
+      final before = text[match.start - 1];
+      if (before >= '0' && before <= '9') return false;
+    }
+    if (match.end < text.length) {
+      final after = text[match.end];
+      if (after >= '0' && after <= '9') return false;
+    }
+    return true;
+  }
+
+  /// Dua digit awal adalah kode provinsi, harus berada pada rentang 11-94.
+  static bool _hasValidProvince(String nik) {
+    if (nik.length < 2) return false;
+    final code = int.tryParse(nik.substring(0, 2));
+    return code != null && code >= 11 && code <= 94;
   }
 
   static String _extractName(String context, String line, int afterNik) {

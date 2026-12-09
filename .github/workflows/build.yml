@@ -30,6 +30,12 @@ jobs:
       - name: Get Dependencies
         run: flutter pub get
 
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
       - name: Build APK
         # Gunakan split-per-abi agar ukuran APK lebih kecil
         run: flutter build apk --release --split-per-abi

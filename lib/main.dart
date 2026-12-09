@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -11,6 +12,7 @@ import 'package:printing/printing.dart';
 
 import 'models/resident.dart';
 import 'services/csv_service.dart';
+import 'services/database_service.dart';
 import 'services/resident_parser.dart';
 import 'services/resident_pdf_service.dart';
 import 'services/text_recognition_service.dart';
@@ -49,16 +51,44 @@ class ResidentHomePage extends StatefulWidget {
 }
 
 class _ResidentHomePageState extends State<ResidentHomePage> {
+  final _db = DatabaseService.instance;
   final _recognition = TextRecognitionService();
   final _imagePicker = ImagePicker();
   final List<Resident> _residents = [];
+  bool _loading = true;
   bool _busy = false;
   String _status = 'Data diproses lokal di perangkat ini.';
+
+  @override
+  void initState() {
+    super.initState();
+    _loadResidents();
+  }
 
   @override
   void dispose() {
     _recognition.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadResidents() async {
+    try {
+      final rows = await _db.loadAll();
+      if (!mounted) return;
+      setState(() {
+        _residents
+          ..clear()
+          ..addAll(rows);
+        _loading = false;
+        _status = rows.isEmpty
+            ? 'Belum ada data. Scan KK atau tambah anggota.'
+            : '${rows.length} data dimuat dari penyimpanan lokal.';
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+      _notify('Gagal memuat data: $error');
+    }
   }
 
   Future<void> _busyTask(Future<void> Function() task) async {
@@ -77,7 +107,7 @@ class _ResidentHomePageState extends State<ResidentHomePage> {
         final photo = await _imagePicker.pickImage(source: source, imageQuality: 95);
         if (photo == null) return;
         final text = await _recognition.recognizeImage(photo.path);
-        _applyOcr(text);
+        await _applyOcr(text);
       });
 
   Future<void> _scanPdf() => _busyTask(() async {
@@ -90,19 +120,38 @@ class _ResidentHomePageState extends State<ResidentHomePage> {
         final file = picked.files.single;
         final Uint8List bytes = file.bytes ?? await File(file.path!).readAsBytes();
         final text = await _recognition.recognizePdf(bytes);
-        _applyOcr(text);
+        await _applyOcr(text);
       });
 
-  void _applyOcr(String text) {
+  /// Menambahkan hasil scan ke database (append), bukan menimpa data lama.
+  Future<void> _applyOcr(String text) async {
     final parsed = ResidentParser.parse(text);
     if (!mounted) return;
+
+    if (parsed.isEmpty) {
+      setState(() => _status = 'NIK 16 digit valid belum ditemukan. Coba foto lebih terang dan lurus.');
+      _notify(_status);
+      return;
+    }
+
+    final added = <Resident>[];
+    var duplicates = 0;
+    for (final person in parsed) {
+      final id = await _db.insertIfAbsent(person);
+      if (id == null) {
+        duplicates++;
+        continue;
+      }
+      added.add(person.copyWith(id: id));
+    }
+
+    if (!mounted) return;
     setState(() {
-      _residents
-        ..clear()
-        ..addAll(parsed);
-      _status = parsed.isEmpty
-          ? 'NIK 16 digit belum ditemukan. Coba foto lebih terang dan lurus.'
-          : '${parsed.length} calon data ditemukan. Periksa dan koreksi semua kolom.';
+      _residents.addAll(added);
+      _status = added.isEmpty
+          ? 'Semua NIK dari hasil scan sudah ada di database.'
+          : '${added.length} data ditambahkan'
+              '${duplicates > 0 ? ', $duplicates sudah ada' : ''}';
     });
     _notify(_status);
   }
@@ -166,10 +215,48 @@ class _ResidentHomePageState extends State<ResidentHomePage> {
         await Printing.layoutPdf(onLayout: (_) async => bytes);
       });
 
-  void _addResident() => setState(() => _residents.add(const Resident()));
+  Future<void> _addResident() async {
+    final id = await _db.insertIfAbsent(const Resident());
+    if (!mounted) return;
+    if (id == null) {
+      _notify('NIK ini sudah ada di database.');
+      return;
+    }
+    setState(() => _residents.add(const Resident(id: id)));
+  }
 
   void _updateResident(int index, Resident resident) {
-    _residents[index] = resident;
+    final previous = _residents[index];
+    _residents[index] = resident.copyWith(id: previous.id);
+    final id = previous.id;
+    if (id != null) unawaited(_persistUpdate(id, resident));
+  }
+
+  Future<void> _persistUpdate(int id, Resident resident) async {
+    try {
+      final ok = await _db.updateResident(id, resident);
+      if (!ok && mounted) {
+        _notify('NIK sudah dipakai data lain; data dikembalikan.');
+        await _loadResidents();
+      }
+    } catch (error) {
+      if (mounted) _notify('Gagal menyimpan perubahan: $error');
+    }
+  }
+
+  Future<void> _deleteResident(int index) async {
+    final person = _residents[index];
+    setState(() => _residents.removeAt(index));
+    final id = person.id;
+    if (id == null) return;
+    try {
+      await _db.deleteResident(id);
+    } catch (error) {
+      if (mounted) {
+        _notify('Gagal menghapus data: $error');
+        await _loadResidents();
+      }
+    }
   }
 
   void _notify(String message) {
@@ -185,83 +272,85 @@ class _ResidentHomePageState extends State<ResidentHomePage> {
           title: const Text('Pendataan Warga RT'),
           centerTitle: true,
         ),
-        body: SafeArea(
-          child: Column(children: [
-            if (_busy) const LinearProgressIndicator(minHeight: 5),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Card(
-                    child: Padding(
+        body: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : SafeArea(
+                child: Column(children: [
+                  if (_busy) const LinearProgressIndicator(minHeight: 5),
+                  Expanded(
+                    child: ListView(
                       padding: const EdgeInsets.all(16),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        const Text('1. Scan KK', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
-                        const SizedBox(height: 8),
-                        const Text('OCR berjalan offline. Untuk PDF, maksimal 10 halaman pertama diproses.'),
-                        const SizedBox(height: 12),
-                        _largeButton('Foto dengan Kamera', Icons.camera_alt, () => _scanPhoto(ImageSource.camera)),
-                        const SizedBox(height: 10),
-                        _largeButton('Pilih Gambar', Icons.image, () => _scanPhoto(ImageSource.gallery), outlined: true),
-                        const SizedBox(height: 10),
-                        _largeButton('Pilih PDF KK', Icons.picture_as_pdf, _scanPdf, outlined: true),
-                      ]),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        Row(children: [
-                          Expanded(child: Text('2. Periksa data (${_residents.length})',
-                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))),
-                          IconButton.filledTonal(
-                            tooltip: 'Tambah anggota keluarga',
-                            onPressed: _busy ? null : _addResident,
-                            icon: const Icon(Icons.person_add_alt_1, size: 28),
+                      children: [
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                              const Text('1. Scan KK', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 8),
+                              const Text('OCR berjalan offline. Untuk PDF, maksimal 10 halaman pertama diproses.'),
+                              const SizedBox(height: 12),
+                              _largeButton('Foto dengan Kamera', Icons.camera_alt, () => _scanPhoto(ImageSource.camera)),
+                              const SizedBox(height: 10),
+                              _largeButton('Pilih Gambar', Icons.image, () => _scanPhoto(ImageSource.gallery), outlined: true),
+                              const SizedBox(height: 10),
+                              _largeButton('Pilih PDF KK', Icons.picture_as_pdf, _scanPdf, outlined: true),
+                            ]),
                           ),
-                        ]),
-                        const SizedBox(height: 4),
-                        const Text('Hasil OCR bisa salah. Pastikan NIK dan tanggal lahir benar sebelum ekspor.'),
+                        ),
                         const SizedBox(height: 12),
-                        if (_residents.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 18),
-                            child: Text('Belum ada anggota. Scan KK atau tekan ikon tambah.', textAlign: TextAlign.center),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                              Row(children: [
+                                Expanded(child: Text('2. Periksa data (${_residents.length})',
+                                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold))),
+                                IconButton.filledTonal(
+                                  tooltip: 'Tambah anggota keluarga',
+                                  onPressed: _busy ? null : _addResident,
+                                  icon: const Icon(Icons.person_add_alt_1, size: 28),
+                                ),
+                              ]),
+                              const SizedBox(height: 4),
+                              const Text('Hasil OCR bisa salah. Pastikan NIK dan tanggal lahir benar sebelum ekspor.'),
+                              const SizedBox(height: 12),
+                              if (_residents.isEmpty)
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 18),
+                                  child: Text('Belum ada anggota. Scan KK atau tekan ikon tambah.', textAlign: TextAlign.center),
+                                ),
+                              ..._residents.asMap().entries.map((entry) => _residentEditor(entry.key, entry.value)),
+                            ]),
                           ),
-                        ..._residents.asMap().entries.map((entry) => _residentEditor(entry.key, entry.value)),
-                      ]),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        const Text('3. Ekspor dan cetak', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                        ),
                         const SizedBox(height: 12),
-                        _largeButton('Simpan CSV ke Download', Icons.table_view, _exportCsv),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                              const Text('3. Ekspor dan cetak', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+                              const SizedBox(height: 12),
+                              _largeButton('Simpan CSV ke Download', Icons.table_view, _exportCsv),
+                              const SizedBox(height: 10),
+                              _largeButton('Pilih CSV → Buat PDF', Icons.upload_file, _exportPdfFromCsv, outlined: true),
+                              const SizedBox(height: 10),
+                              _largeButton('Cetak / Pratinjau dari Form', Icons.print, _printCurrentData, outlined: true),
+                              const SizedBox(height: 8),
+                              Text(_status, style: const TextStyle(fontSize: 15, color: Colors.black87)),
+                            ]),
+                          ),
+                        ),
                         const SizedBox(height: 10),
-                        _largeButton('Pilih CSV → Buat PDF', Icons.upload_file, _exportPdfFromCsv, outlined: true),
-                        const SizedBox(height: 10),
-                        _largeButton('Cetak / Pratinjau dari Form', Icons.print, _printCurrentData, outlined: true),
-                        const SizedBox(height: 8),
-                        Text(_status, style: const TextStyle(fontSize: 15, color: Colors.black87)),
-                      ]),
+                        const Text(
+                          'Privasi: NIK adalah data pribadi. Simpan berkas dengan aman dan bagikan hanya bila berwenang. '
+                          'PDF keluaran adalah rekap internal, bukan dokumen pemerintah.',
+                          style: TextStyle(fontSize: 14),
+                        ),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Privasi: NIK adalah data pribadi. Simpan berkas dengan aman dan bagikan hanya bila berwenang. '
-                    'PDF keluaran adalah rekap internal, bukan dokumen pemerintah.',
-                    style: TextStyle(fontSize: 14),
-                  ),
-                ],
+                ]),
               ),
-            ),
-          ]),
-        ),
       );
 
   Widget _residentEditor(int index, Resident person) => Card(
@@ -275,7 +364,7 @@ class _ResidentHomePageState extends State<ResidentHomePage> {
               Expanded(child: Text('Anggota ${index + 1}', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold))),
               IconButton(
                 tooltip: 'Hapus anggota',
-                onPressed: _busy ? null : () => setState(() => _residents.removeAt(index)),
+                onPressed: _busy ? null : () => _deleteResident(index),
                 icon: const Icon(Icons.delete_outline, size: 28),
               ),
             ]),
@@ -293,7 +382,7 @@ class _ResidentHomePageState extends State<ResidentHomePage> {
       );
 
   Widget _field(int index, String label, String initial, Resident Function(String) update,
-          {TextInputType keyboardType = TextInputType.text}) => Padding(
+      {TextInputType keyboardType = TextInputType.text}) => Padding(
         padding: const EdgeInsets.only(bottom: 10),
         child: TextFormField(
           key: ValueKey('$index-$label'),

@@ -1,5 +1,6 @@
 class Resident {
   const Resident({
+    this.id,
     this.nama = '',
     this.nik = '',
     this.jenisKelamin = '',
@@ -10,6 +11,9 @@ class Resident {
     this.pekerjaan = '',
     this.alamat = '',
   });
+
+  /// Id baris di SQLite; null bila data belum disimpan.
+  final int? id;
 
   final String nama;
   final String nik;
@@ -22,6 +26,7 @@ class Resident {
   final String alamat;
 
   Resident copyWith({
+    int? id,
     String? nama,
     String? nik,
     String? jenisKelamin,
@@ -31,7 +36,9 @@ class Resident {
     String? statusPerkawinan,
     String? pekerjaan,
     String? alamat,
-  }) => Resident(
+  }) =>
+      Resident(
+        id: id ?? this.id,
         nama: nama ?? this.nama,
         nik: nik ?? this.nik,
         jenisKelamin: jenisKelamin ?? this.jenisKelamin,
